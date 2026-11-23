@@ -70,4 +70,8 @@ type ErrorMessage struct {
 	Error string `json:"error" bson:"error"`
 
 	IsFixed bool `json:"isFixed" bson:"isFixed"`
+
+	// Time of the error submited
+	// Server will adding this automaticly
+	Timestamp string `json:"timestamp,omitempty" bson:"timestamp,omitempty"`
 }

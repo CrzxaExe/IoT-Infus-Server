@@ -31,11 +31,10 @@ func FetchData[T any](client *mongo.Client, collection string, filter bson.D, op
 	defer cancel()
 
 	cursor, err := col.Find(ctx, filter, opts)
-	defer cursor.Close(ctx)
-
 	if err != nil {
 		return nil, err
 	}
+	defer cursor.Close(ctx)
 
 	var result []T = []T{}
 	if err = cursor.All(context.TODO(), &result); err != nil {

@@ -8,6 +8,7 @@ import (
 	"CrzxaExe/infus-server/src/config"
 	"CrzxaExe/infus-server/src/constants"
 	"CrzxaExe/infus-server/src/handler"
+	"CrzxaExe/infus-server/src/service"
 )
 
 func main() {
@@ -16,18 +17,22 @@ func main() {
 
 	hub := config.CreateHub()
 	database := config.ConnectDatabase(configs)
-	go hub.Run()
+	dispatcher := service.NewDispatcher(hub, database)
 
-	mqttClient := config.CreateClient(configs, hub, database)
+	mqttClient := config.CreateClient(configs, dispatcher)
+	dispatcher.AttachMQTT(mqttClient)
 
-	for _, topic := range constants.TOPIC_SUBSCRIBE {
-		fullTopic := fmt.Sprintf("%s/%s/#", constants.TOPIC, topic)
-		mqttClient.Subscribe(fullTopic, 1, nil)
-		fmt.Println("Subscribe to:", fullTopic)
+	if token := mqttClient.Subscribe(constants.TOPIC_ALL, 1, nil); token.Wait() && token.Error() != nil {
+		panic(token.Error())
 	}
+	log.Println("Subscribe to:", constants.TOPIC_ALL)
 
 	http.HandleFunc("/ws", func(w http.ResponseWriter, r *http.Request) {
-		handler.ServeWS(hub, mqttClient, database, w, r)
+		handler.ServeWS(hub, dispatcher, w, r)
+	})
+
+	http.HandleFunc("/history", func(w http.ResponseWriter, r *http.Request) {
+		handler.ServeHistory(dispatcher, w, r)
 	})
 
 	log.Fatal(http.ListenAndServe(fmt.Sprintf(":%s", configs.WebsocketPort), nil))

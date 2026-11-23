@@ -2,7 +2,5 @@ package constants
 
 const TOPIC string = "medical/infusion"
 
-var TOPIC_SUBSCRIBE = [...]string{
-	"data",
-	"ack",
-}
+// TOPIC_ALL dipakai server untuk subscribe seluruh pesan di bawah prefix TOPIC.
+const TOPIC_ALL string = TOPIC + "/#"

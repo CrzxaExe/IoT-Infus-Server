@@ -1,6 +1,29 @@
 package models
 
-import "go.mongodb.org/mongo-driver/v2/bson"
+import (
+	"encoding/json"
+
+	"go.mongodb.org/mongo-driver/v2/bson"
+)
+
+// Aksi yang dikirim klien WebSocket ke server.
+const (
+	ActionSubscribe   string = "subscribe"
+	ActionUnsubscribe string = "unsubscribe"
+	ActionPublish     string = "publish"
+)
+
+// Jenis pesan yang dikirim server ke klien WebSocket.
+const (
+	EventSubscribed      string = "subscribed"
+	EventUnsubscribed    string = "unsubscribed"
+	EventPublished       string = "published"
+	EventError           string = "error"
+	EventData            string = "data"
+	EventAcknowledgement string = "acknowledgement"
+	EventCommand         string = "command"
+	EventDeviceError     string = "deviceError"
+)
 
 // Models for commanding IoT.
 // From Websocket into MQTT
@@ -31,14 +54,27 @@ type Command[T any] struct {
 	Data T `json:"data" bson:"data"`
 }
 
-// Model for sending all data for first connecting to ws
-type WebsocketJoinData struct {
+// WSRequest adalah pesan kontrol yang dikirim klien WebSocket.
+type WSRequest struct {
+	Action    string          `json:"action"`
+	RequestID string          `json:"requestId,omitempty"`
+	Labels    []string        `json:"labels,omitempty"`
+	Label     string          `json:"label,omitempty"`
+	Replay    *bool           `json:"replay,omitempty"`
+	Data      json.RawMessage `json:"data,omitempty"`
+}
 
-	// All data of commands
-	Commands []Command[any] `json:"commands" bson:"commands"`
+// WSSnapshot memetakan label ke kumpulan dokumen terakhir dari database.
+type WSSnapshot map[string]any
 
-	// All device data
-	Data []InfusPayload `json:"data" bson:"data"`
+// WSAck adalah balasan kontrol dari server ke klien WebSocket.
+type WSAck struct {
+	Type      string     `json:"type"`
+	RequestID string     `json:"requestId,omitempty"`
+	Labels    []string   `json:"labels,omitempty"`
+	Label     string     `json:"label,omitempty"`
+	Message   string     `json:"message,omitempty"`
+	Data      WSSnapshot `json:"data,omitempty"`
 }
 
 // Models used to wrapping data into Websocket clients

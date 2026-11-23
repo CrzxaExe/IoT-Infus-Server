@@ -1,87 +1,35 @@
 package handler
 
 import (
-	"CrzxaExe/infus-server/src/config"
-	"CrzxaExe/infus-server/src/constants"
-	"CrzxaExe/infus-server/src/models"
 	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
-	"sync"
-	"time"
 
-	mqtt "github.com/eclipse/paho.mqtt.golang"
+	"CrzxaExe/infus-server/src/config"
+	"CrzxaExe/infus-server/src/constants"
+	"CrzxaExe/infus-server/src/models"
+	"CrzxaExe/infus-server/src/service"
+	"CrzxaExe/infus-server/src/utils"
+
 	"github.com/gorilla/websocket"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
-	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 var upgrader = websocket.Upgrader{
 	CheckOrigin: func(r *http.Request) bool { return true },
 }
 
-func ServeWS(hub *config.Hub, mqttClient mqtt.Client, database *mongo.Client, w http.ResponseWriter, r *http.Request) {
+func ServeWS(hub *config.Hub, dispatcher *service.Dispatcher, w http.ResponseWriter, r *http.Request) {
 	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		log.Println("Error while upgrading http:", err)
 		return
 	}
 
-	defer func() {
-		hub.RemoveClient(conn)
-		conn.Close()
-	}()
+	client := hub.AddClient(conn)
+	defer hub.RemoveClient(client)
 
-	hub.AddClient(conn)
-
-	var (
-		payloadData     []models.InfusPayload
-		payloadCommands []models.Command[any]
-		dataErr         error
-		commandsErr     error
-	)
-
-	var wg sync.WaitGroup
-	wg.Add(2)
-
-	go func() {
-		defer wg.Done()
-		payloadData, dataErr = config.FetchData[models.InfusPayload](database, "data", bson.D{}, options.Find().SetLimit(30))
-	}()
-
-	go func() {
-		defer wg.Done()
-		payloadCommands, commandsErr = config.FetchData[models.Command[any]](database, "command", bson.D{}, options.Find().SetLimit(30))
-	}()
-
-	wg.Wait()
-
-	if dataErr != nil {
-		log.Println("Failed to fetch infus data:", dataErr)
-		return
-	}
-	if commandsErr != nil {
-		log.Println("Failed to fetch commands:", commandsErr)
-		return
-	}
-
-	list := models.WebsocketJoinData{
-		Data:     payloadData,
-		Commands: payloadCommands,
-	}
-	payload := models.WebsocketPayload[models.WebsocketJoinData]{
-		Type: "collected",
-		Data: list,
-	}
-
-	data, err := json.Marshal(payload)
-	if err != nil {
-		log.Println("Failed to parse websocket:", err)
-		return
-	}
-	conn.WriteMessage(websocket.TextMessage, data)
+	go client.WritePump()
 
 	for {
 		_, payload, err := conn.ReadMessage()
@@ -89,28 +37,134 @@ func ServeWS(hub *config.Hub, mqttClient mqtt.Client, database *mongo.Client, w 
 			break
 		}
 
-		var msg models.Command[any]
-		if err := json.Unmarshal(payload, &msg); err != nil {
-			log.Println("Failed to parse Webscoket:", err)
+		var request models.WSRequest
+		if err := json.Unmarshal(payload, &request); err != nil {
+			log.Println("Failed to parse websocket:", err)
+			sendError(hub, client, "", "payload bukan JSON yang valid")
 			continue
 		}
 
-		// Add default value
-		msg.Timestamp = time.Now().String()
-		msg.IsSuccess = false
-		msg.ID = bson.NewObjectID()
-
-		if msg.Type == "set" {
-			topic := fmt.Sprintf("%s/command", constants.TOPIC)
-
-			result, err := config.InsertOne(database, "command", msg)
-			if err != nil || result.InsertedID == nil {
-				log.Fatal("Failed to save into database:", err)
-				continue
-			}
-
-			mqttClient.Publish(topic, 1, false, msg)
-			log.Printf("WS > %s\n", fmt.Sprint(msg))
+		if request.Action != "" {
+			handleAction(hub, dispatcher, client, request)
+			continue
 		}
+
+		handleLegacy(hub, dispatcher, client, payload)
 	}
+}
+
+func handleAction(hub *config.Hub, dispatcher *service.Dispatcher, client *config.WSClient, request models.WSRequest) {
+	switch request.Action {
+	case models.ActionSubscribe:
+		labels := filterLabels(request.Labels, true)
+		if len(labels) == 0 {
+			sendError(hub, client, request.RequestID, "tidak ada label valid untuk disubscribe")
+			return
+		}
+
+		hub.Subscribe(client, labels)
+		ack := models.WSAck{
+			Type:      models.EventSubscribed,
+			RequestID: request.RequestID,
+			Labels:    labels,
+		}
+		if request.Replay == nil || *request.Replay {
+			ack.Data = dispatcher.Snapshot(labels)
+		}
+		sendAck(hub, client, ack)
+
+	case models.ActionUnsubscribe:
+		labels := filterLabels(request.Labels, true)
+		if len(labels) == 0 {
+			sendError(hub, client, request.RequestID, "tidak ada label valid untuk diunsubscribe")
+			return
+		}
+
+		hub.Unsubscribe(client, labels)
+		sendAck(hub, client, models.WSAck{
+			Type:      models.EventUnsubscribed,
+			RequestID: request.RequestID,
+			Labels:    labels,
+		})
+
+	case models.ActionPublish:
+		label := request.Label
+		if err := utils.ValidateLabel(label, false); err != nil {
+			sendError(hub, client, request.RequestID, fmt.Sprintf("label tidak valid: %s", label))
+			return
+		}
+		if len(request.Data) == 0 || string(request.Data) == "null" {
+			sendError(hub, client, request.RequestID, "field data tidak boleh kosong")
+			return
+		}
+
+		if err := dispatcher.Dispatch(label, request.Data, true); err != nil {
+			log.Printf("[WS] gagal publish ke %s: %v", label, err)
+			sendError(hub, client, request.RequestID, err.Error())
+			return
+		}
+
+		sendAck(hub, client, models.WSAck{
+			Type:      models.EventPublished,
+			RequestID: request.RequestID,
+			Label:     label,
+		})
+
+	default:
+		sendError(hub, client, request.RequestID, fmt.Sprintf("action tidak dikenal: %s", request.Action))
+	}
+}
+
+// handleLegacy menjaga kompatibilitas dengan format {"type":"set", ...}.
+func handleLegacy(hub *config.Hub, dispatcher *service.Dispatcher, client *config.WSClient, payload []byte) {
+	var command models.Command[any]
+	if err := json.Unmarshal(payload, &command); err != nil || command.Type != "set" {
+		log.Println("[WS] pesan tanpa action atau type=set diabaikan")
+		sendError(hub, client, "", "action wajib diisi atau gunakan type=set")
+		return
+	}
+
+	label := constants.LABEL_COMMAND
+	if command.DeviceID != "" {
+		label = fmt.Sprintf("%s/%s", constants.LABEL_COMMAND, command.DeviceID)
+	}
+
+	if err := dispatcher.Dispatch(label, payload, true); err != nil {
+		log.Printf("[WS] gagal memproses command lama: %v", err)
+		sendError(hub, client, "", err.Error())
+		return
+	}
+
+	sendAck(hub, client, models.WSAck{
+		Type:  models.EventPublished,
+		Label: label,
+	})
+}
+
+func filterLabels(labels []string, allowWildcard bool) []string {
+	result := make([]string, 0, len(labels))
+	for _, label := range labels {
+		if err := utils.ValidateLabel(label, allowWildcard); err != nil {
+			continue
+		}
+		result = append(result, label)
+	}
+	return result
+}
+
+func sendAck(hub *config.Hub, client *config.WSClient, ack models.WSAck) {
+	message, err := json.Marshal(ack)
+	if err != nil {
+		log.Println("Failed to marshal websocket ack:", err)
+		return
+	}
+	hub.Deliver(client, message)
+}
+
+func sendError(hub *config.Hub, client *config.WSClient, requestID string, message string) {
+	sendAck(hub, client, models.WSAck{
+		Type:      models.EventError,
+		RequestID: requestID,
+		Message:   message,
+	})
 }

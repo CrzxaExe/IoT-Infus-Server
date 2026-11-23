@@ -1,0 +1,45 @@
+package service
+
+import (
+	"testing"
+
+	"go.mongodb.org/mongo-driver/v2/bson"
+)
+
+func TestDocumentID(t *testing.T) {
+	id := bson.NewObjectID()
+	raw, err := bson.Marshal(bson.D{
+		{Key: "_id", Value: id},
+		{Key: "deviceId", Value: "test-001"},
+	})
+	if err != nil {
+		t.Fatalf("gagal membuat dokumen bson: %v", err)
+	}
+
+	var row bson.M
+	if err := bson.Unmarshal(raw, &row); err != nil {
+		t.Fatalf("gagal membaca dokumen bson: %v", err)
+	}
+
+	if got := documentID(row); got != id.Hex() {
+		t.Errorf("documentID = %q, ingin %q", got, id.Hex())
+	}
+	if got := documentID(bson.M{}); got != "" {
+		t.Errorf("documentID dokumen tanpa _id = %q", got)
+	}
+}
+
+func TestCollectionForCategory(t *testing.T) {
+	tests := map[string]string{
+		"data":    "data",
+		"ack":     "command",
+		"command": "command",
+		"error":   "error",
+		"unknown": "",
+	}
+	for category, want := range tests {
+		if got := collectionForCategory(category); got != want {
+			t.Errorf("collectionForCategory(%q) = %q, ingin %q", category, got, want)
+		}
+	}
+}

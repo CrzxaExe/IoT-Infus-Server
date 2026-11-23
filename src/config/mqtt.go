@@ -1,87 +1,40 @@
 package config
 
 import (
-	"CrzxaExe/infus-server/src/models"
-	"CrzxaExe/infus-server/src/utils"
-	"encoding/json"
 	"fmt"
 	"log"
-	"strings"
-	"time"
+
+	"CrzxaExe/infus-server/src/utils"
 
 	mqtt "github.com/eclipse/paho.mqtt.golang"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
-func CreateClient(configs Configuration, hub *Hub, database *mongo.Client) mqtt.Client {
+// MessageDispatcher dipenuhi oleh service.Dispatcher.
+// Interface ini didefinisikan di sini agar paket config tidak mengimpor paket service.
+type MessageDispatcher interface {
+	Dispatch(label string, payload []byte, fromWS bool) error
+}
+
+func CreateClient(configs Configuration, dispatcher MessageDispatcher) mqtt.Client {
 	opts := mqtt.NewClientOptions()
 	opts.AddBroker(fmt.Sprintf("tcp://%s:%s", configs.BrokerUri, configs.BrokerPort))
 	opts.SetClientID(configs.ClientName)
 
 	opts.SetDefaultPublishHandler(func(c mqtt.Client, m mqtt.Message) {
-		splited := strings.Split(m.Topic(), "/")
-		log.Println(splited)
+		// Pesan yang dipublish server sendiri sudah diproses di jalur WebSocket.
+		if utils.IsOrigin(m.Payload()) {
+			log.Printf("[MQTT] abaikan echo dari %s", m.Topic())
+			return
+		}
 
-		switch splited[2] {
-		case "data":
-			data, err := utils.ParseInto[models.InfusPayload](m.Payload())
-			if err != nil {
-				log.Println("Failed to parse json from MQTT:", err)
-				return
-			}
-			data.Timestamp = time.Now().String()
+		label, ok := utils.TopicToLabel(m.Topic())
+		if !ok {
+			log.Printf("[MQTT] topic di luar skema: %s", m.Topic())
+			return
+		}
 
-			msg := models.WebsocketPayload[models.InfusPayload]{
-				Type: "data",
-				Data: *data,
-			}
-			_, err = InsertOne(database, "data", data)
-			if err != nil {
-				log.Println("Failed to insert data:", err)
-				return
-			}
-
-			log.Printf("[Data] %s> %s", m.Topic(), m.Payload())
-			broadcastBytes, _ := json.Marshal(msg)
-			hub.Broadcast <- broadcastBytes
-			break
-
-		case "ack":
-			data, err := utils.ParseInto[models.Acknowlegdement](m.Payload())
-			if err != nil {
-				log.Println("Failed to parse json from MQTT:", err)
-				return
-			}
-
-			command := FindOne[models.Command[any]](database, "command", bson.D{{Key: "_id", Value: data.CommandID}})
-			if command == nil {
-				log.Println("Command not found")
-				return
-			}
-
-			command.IsSuccess = true
-			command.SuccessTimestamp = time.Now().String()
-			_, err = UpdateOne(database, "command", bson.D{{Key: "_id", Value: command.ID}}, command)
-			if err != nil {
-				log.Println("Command not found")
-				return
-			}
-
-			msg := models.WebsocketPayload[models.Command[any]]{
-				Type: "acknowledgement",
-				Data: *command,
-			}
-
-			log.Printf("[Ack] Command: %+v", command)
-			broadcastBytes, _ := json.Marshal(msg)
-			hub.Broadcast <- broadcastBytes
-
-			break
-
-		case "error":
-			fmt.Println("error")
-			break
+		if err := dispatcher.Dispatch(label, m.Payload(), false); err != nil {
+			log.Printf("[MQTT] gagal memproses %s: %v", m.Topic(), err)
 		}
 	})
 
