@@ -17,7 +17,7 @@ type InfusData struct {
 	// It controll how fast the DPM
 	// The more higher the value or more squeezing the hose, DPM will drop
 	// Range: 0-180
-	ServoAngle int32 `json:"servoAngle" bson:"servoAngle"`
+	ServoAngle int16 `json:"servoAngle" bson:"servoAngle"`
 
 	// Total weight of the infusion
 	Volume float32 `json:"volume" bson:"volume"`
@@ -44,4 +44,30 @@ type InfusPayload struct {
 	// Server will adding this automaticly
 	// Format: YYYY-MM-DD SS:MS:NS GMT MST
 	Timestamp string `json:"timestamp,omitempty" bson:"timestamp,omitempty"`
+}
+
+// Model for accepting command request
+type Acknowlegdement struct {
+	// Device Identifier
+	// Device that send the data
+	DeviceID string `json:"deviceId" bson:"deviceId"`
+
+	// Command identifier
+	CommandID string `json:"commandId" bson:"commandId"`
+
+	// Time of the acknowledgement submited
+	// Server will adding this automaticly
+	// Format: YYYY-MM-DD SS:MS:NS GMT MST
+	Timestamp string `json:"timestamp,omitempty" bson:"timestamp,omitempty"`
+}
+
+type ErrorMessage struct {
+	// Device Identifier
+	// Device that send the data
+	DeviceID string `json:"deviceId" bson:"deviceId"`
+
+	// Error message
+	Error string `json:"error" bson:"error"`
+
+	IsFixed bool `json:"isFixed" bson:"isFixed"`
 }

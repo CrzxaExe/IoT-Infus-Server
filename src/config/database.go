@@ -45,10 +45,34 @@ func FetchData[T any](client *mongo.Client, collection string, filter bson.D, op
 	return result, nil
 }
 
+func FindOne[T any](client *mongo.Client, collection string, filter any) *T {
+	col := client.Database(DBNAME).Collection(collection)
+
+	result := col.FindOne(context.TODO(), filter)
+
+	var parsed T
+	if err := result.Decode(&parsed); err != nil {
+		return nil
+	}
+
+	return &parsed
+}
+
 func InsertOne[T any](client *mongo.Client, collection string, insertData T) (*mongo.InsertOneResult, error) {
 	col := client.Database(DBNAME).Collection(collection)
 
 	result, err := col.InsertOne(context.TODO(), insertData)
+	if err != nil {
+		return nil, err
+	}
+
+	return result, nil
+}
+
+func UpdateOne(client *mongo.Client, collection string, filter any, updated any) (*mongo.UpdateResult, error) {
+	col := client.Database(DBNAME).Collection(collection)
+
+	result, err := col.UpdateOne(context.TODO(), filter, updated)
 	if err != nil {
 		return nil, err
 	}

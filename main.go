@@ -19,7 +19,12 @@ func main() {
 	go hub.Run()
 
 	mqttClient := config.CreateClient(configs, hub, database)
-	mqttClient.Subscribe(fmt.Sprintf("%s/data/#", constants.TOPIC), 1, nil)
+
+	for _, topic := range constants.TOPIC_SUBSCRIBE {
+		fullTopic := fmt.Sprintf("%s/%s/#", constants.TOPIC, topic)
+		mqttClient.Subscribe(fullTopic, 1, nil)
+		fmt.Println("Subscribe to:", fullTopic)
+	}
 
 	http.HandleFunc("/ws", func(w http.ResponseWriter, r *http.Request) {
 		handler.ServeWS(hub, mqttClient, database, w, r)
