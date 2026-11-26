@@ -96,6 +96,8 @@ func collectionForCategory(category string) string {
 		return "command"
 	case constants.LABEL_ERROR:
 		return "error"
+	case constants.LABEL_NOTIFY:
+		return "notify"
 	default:
 		return ""
 	}

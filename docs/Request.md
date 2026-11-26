@@ -91,6 +91,7 @@ Rules:
 - `label` must be concrete: no `+` or `#`, known category, at most `category/deviceId`.
 - `data` must be present and must be a JSON object. The server injects the internal `__origin` marker before forwarding to MQTT; non-object payloads are rejected.
 - The server writes the payload to MongoDB, publishes it to `medical/infusion/<label>`, emits an event to subscribers of that label (including the publisher if subscribed), then replies with an ACK.
+- Publishing to `error` or `notify` is special: the event is broadcast to every connected client without requiring a subscription.
 - Fields such as `_id`, `timestamp`, and `isSuccess` are set by the server and should not be relied on from the request.
 
 Expected ACK on success:
@@ -163,6 +164,25 @@ Stored in the `data` collection. `timestamp` is added by the server.
 
 Stored in the `error` collection and emitted as `type: "deviceError"`. `timestamp` is added by the server.
 
+### 5.5 `notify`
+
+```json
+{
+  "deviceId": "test-001",
+  "patientId": "pat-001-001",
+  "roomId": "room-001",
+  "level": "warning",
+  "message": "Infusion bag is almost empty",
+  "isResolved": false
+}
+```
+
+`level` is optional and may be `low`, `mid`, `warning`, or `critical`; other values are accepted. If omitted, the server stores `low`. `isResolved` is optional and defaults to `false`; set it to `true` when the issue has been fixed. `isRead` and `timestamp` are added by the server. Stored in the `notify` collection and emitted as `type: "notification"`.
+
+> Both `error` and `notify` are critical categories: their events are delivered to **all** connected WebSocket clients, even clients that never sent a `subscribe` message.
+>
+> On connect, the server also sends a `notificationSnapshot` event containing every notification whose `isResolved` is not `true`. No subscription is needed.
+
 ## 6. Legacy format (deprecated)
 
 A message with no `action` is inspected for `type: "set"`:
@@ -188,7 +208,9 @@ It is handled as a publish to `command/test-001`, or to `command` when `deviceId
 | `data` | Incoming infusion data event. |
 | `acknowledgement` | A command was acknowledged. |
 | `command` | A command was stored. |
-| `deviceError` | A device error was reported. |
+| `deviceError` | A device error was reported (broadcast to all clients). |
+| `notification` | A warning notification was reported (broadcast to all clients). |
+| `notificationSnapshot` | Sent once right after connect; `data` is an array of unresolved notifications. |
 
 ## 8. Validation summary
 

@@ -150,6 +150,18 @@ func (h *Hub) Publish(label string, message []byte) int {
 	return delivered
 }
 
+// BroadcastAll mengirim pesan ke semua klien aktif tanpa melihat subscribe.
+// Dipakai untuk pesan kritikal seperti error dan notification.
+func (h *Hub) BroadcastAll(message []byte) int {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+
+	for client := range h.clients {
+		client.enqueue(message)
+	}
+	return len(h.clients)
+}
+
 // Deliver mengirim pesan langsung ke satu klien (dipakai untuk ACK).
 func (h *Hub) Deliver(client *WSClient, message []byte) {
 	h.mu.RLock()

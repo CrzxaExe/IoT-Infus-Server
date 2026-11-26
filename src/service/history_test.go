@@ -35,6 +35,7 @@ func TestCollectionForCategory(t *testing.T) {
 		"ack":     "command",
 		"command": "command",
 		"error":   "error",
+		"notify":  "notify",
 		"unknown": "",
 	}
 	for category, want := range tests {

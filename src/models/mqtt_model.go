@@ -75,3 +75,31 @@ type ErrorMessage struct {
 	// Server will adding this automaticly
 	Timestamp string `json:"timestamp,omitempty" bson:"timestamp,omitempty"`
 }
+
+// Model for warning notifications sent by a device.
+// Notifications are critical and are broadcast to every WebSocket client.
+type Notification struct {
+	// Device that sent the notification
+	DeviceID string `json:"deviceId" bson:"deviceId"`
+
+	// Patient and room identifiers (optional context)
+	PatientID string `json:"patientId,omitempty" bson:"patientId,omitempty"`
+	RoomID    string `json:"roomId,omitempty" bson:"roomId,omitempty"`
+
+	// Severity of the warning: low | mid | warning | critical
+	// Other values are accepted; the constants package lists the known levels.
+	Level string `json:"level,omitempty" bson:"level,omitempty"`
+
+	// Notification text
+	Message string `json:"message" bson:"message"`
+
+	// Whether the notification has been acknowledged by a user
+	IsRead bool `json:"isRead" bson:"isRead"`
+
+	// Whether the issue has been fixed/resolved
+	IsResolved bool `json:"isResolved" bson:"isResolved"`
+
+	// Time of the notification
+	// Server will adding this automaticly
+	Timestamp string `json:"timestamp,omitempty" bson:"timestamp,omitempty"`
+}

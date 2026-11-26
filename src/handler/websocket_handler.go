@@ -31,6 +31,10 @@ func ServeWS(hub *config.Hub, dispatcher *service.Dispatcher, w http.ResponseWri
 
 	go client.WritePump()
 
+	// Notifikasi yang belum selesai selalu dikirim saat koneksi dibuka,
+	// tanpa menunggu client melakukan subscribe.
+	sendUnresolvedNotifications(hub, dispatcher, client)
+
 	for {
 		_, payload, err := conn.ReadMessage()
 		if err != nil {
@@ -167,4 +171,24 @@ func sendError(hub *config.Hub, client *config.WSClient, requestID string, messa
 		RequestID: requestID,
 		Message:   message,
 	})
+}
+
+// sendUnresolvedNotifications mengirim riwayat notifikasi yang belum di-resolve
+// langsung ke client yang baru terhubung.
+func sendUnresolvedNotifications(hub *config.Hub, dispatcher *service.Dispatcher, client *config.WSClient) {
+	notifications, err := dispatcher.UnresolvedNotifications()
+	if err != nil {
+		log.Printf("[WS] gagal mengambil notifikasi belum selesai: %v", err)
+		return
+	}
+
+	message, err := json.Marshal(models.WebsocketPayload[[]models.Notification]{
+		Type: models.EventNotificationSnapshot,
+		Data: notifications,
+	})
+	if err != nil {
+		log.Println("[WS] gagal membuat snapshot notifikasi:", err)
+		return
+	}
+	hub.Deliver(client, message)
 }

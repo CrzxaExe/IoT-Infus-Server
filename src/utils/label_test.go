@@ -34,7 +34,7 @@ func TestMatchLabel(t *testing.T) {
 }
 
 func TestValidateLabel(t *testing.T) {
-	validSubscribe := []string{"data", "data/test-001", "data/+", "data/#", "ack/#", "#", "command"}
+	validSubscribe := []string{"data", "data/test-001", "data/+", "data/#", "ack/#", "#", "command", "error/test-001", "notify/test-001"}
 	for _, label := range validSubscribe {
 		if err := ValidateLabel(label, true); err != nil {
 			t.Errorf("ValidateLabel(%q, true) gagal: %v", label, err)

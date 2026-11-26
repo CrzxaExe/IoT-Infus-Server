@@ -23,6 +23,8 @@ const (
 	EventAcknowledgement string = "acknowledgement"
 	EventCommand         string = "command"
 	EventDeviceError     string = "deviceError"
+	EventNotification         string = "notification"
+	EventNotificationSnapshot string = "notificationSnapshot"
 )
 
 // Models for commanding IoT.

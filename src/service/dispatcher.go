@@ -50,6 +50,10 @@ func (d *Dispatcher) Dispatch(label string, payload []byte, fromWS bool) error {
 	var eventType string
 	var eventData any
 
+	// Error dan notification bersifat kritikal: dikirim ke semua klien
+	// tanpa memperhatikan label yang disubscribe.
+	broadcastAll := false
+
 	switch category {
 	case constants.LABEL_DATA:
 		data, err := utils.ParseInto[models.InfusPayload](payload)
@@ -132,6 +136,24 @@ func (d *Dispatcher) Dispatch(label string, payload []byte, fromWS bool) error {
 		}
 		eventType = models.EventDeviceError
 		eventData = *message
+		broadcastAll = true
+
+	case constants.LABEL_NOTIFY:
+		notification, err := utils.ParseInto[models.Notification](payload)
+		if err != nil {
+			return fmt.Errorf("gagal parse notification: %w", err)
+		}
+		if notification.Level == "" {
+			notification.Level = constants.NOTIFY_LEVEL_LOW
+		}
+		notification.Timestamp = time.Now().String()
+
+		if _, err := config.InsertOne(d.database, "notify", notification); err != nil {
+			return fmt.Errorf("gagal menyimpan notification: %w", err)
+		}
+		eventType = models.EventNotification
+		eventData = *notification
+		broadcastAll = true
 
 	default:
 		return fmt.Errorf("kategori label tidak dikenal: %s", category)
@@ -151,8 +173,14 @@ func (d *Dispatcher) Dispatch(label string, payload []byte, fromWS bool) error {
 		return fmt.Errorf("gagal membuat event websocket: %w", err)
 	}
 
-	delivered := d.hub.Publish(label, message)
-	log.Printf("[Dispatcher] %s > %s (%d subscriber)", eventType, label, delivered)
+	var delivered int
+	if broadcastAll {
+		delivered = d.hub.BroadcastAll(message)
+		log.Printf("[Dispatcher] %s > %s (broadcast ke %d klien)", eventType, label, delivered)
+	} else {
+		delivered = d.hub.Publish(label, message)
+		log.Printf("[Dispatcher] %s > %s (%d subscriber)", eventType, label, delivered)
+	}
 	return nil
 }
 
@@ -189,6 +217,7 @@ func (d *Dispatcher) Snapshot(labels []string) models.WSSnapshot {
 				constants.LABEL_DATA,
 				constants.LABEL_COMMAND,
 				constants.LABEL_ERROR,
+				constants.LABEL_NOTIFY,
 			} {
 				rows, err := d.fetchCategory(category, bson.D{})
 				if err != nil {
@@ -229,6 +258,8 @@ func (d *Dispatcher) fetchCategory(category string, filter bson.D) (any, error) 
 		return config.FetchData[models.Command[any]](d.database, "command", filter, opts)
 	case constants.LABEL_ERROR:
 		return config.FetchData[models.ErrorMessage](d.database, "error", filter, opts)
+	case constants.LABEL_NOTIFY:
+		return config.FetchData[models.Notification](d.database, "notify", filter, opts)
 	default:
 		return nil, fmt.Errorf("kategori label tidak dikenal: %s", category)
 	}

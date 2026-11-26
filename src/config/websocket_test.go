@@ -78,6 +78,24 @@ func TestHubWildcardAndExactLabel(t *testing.T) {
 	}
 }
 
+func TestHubBroadcastAll(t *testing.T) {
+	hub := CreateHub()
+	subscribed := newTestClient(hub)
+	unsubscribed := newTestClient(hub)
+
+	hub.Subscribe(subscribed, []string{"data/#"})
+
+	if got := hub.BroadcastAll([]byte("critical")); got != 2 {
+		t.Fatalf("BroadcastAll = %d penerima, ingin 2", got)
+	}
+	if message := nextMessage(subscribed); string(message) != "critical" {
+		t.Errorf("klien subscribed menerima %q", message)
+	}
+	if message := nextMessage(unsubscribed); string(message) != "critical" {
+		t.Errorf("klien tanpa subscribe menerima %q", message)
+	}
+}
+
 func TestHubUnsubscribeAndRemove(t *testing.T) {
 	hub := CreateHub()
 	client := newTestClient(hub)

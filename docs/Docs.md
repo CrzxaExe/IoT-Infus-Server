@@ -26,6 +26,8 @@ The server receives device data from an MQTT broker, stores it, and forwards it 
 | Control ACKs | Every subscribe/unsubscribe/publish is answered with the same `requestId`. |
 | Subscription-scoped snapshot | On subscribe, the server sends the last 30 documents per label (can be disabled). |
 | REST history endpoint | `GET /history` reads older documents with cursor-based pagination. |
+| Critical broadcast | `error` and `notify` messages are delivered to every connected client without requiring a subscription. |
+| Notification backlog | On connect, a client immediately receives all notifications that are not yet resolved. |
 | Fan-out to publisher | A publisher that is subscribed to its own label also receives the message. |
 | Backward compatibility | `{"type":"set"}` is still accepted as a deprecated alias for a `command` publish. |
 | Per-client writer | A slow client cannot block MQTT message ingestion. |
@@ -37,9 +39,10 @@ The server receives device data from an MQTT broker, stores it, and forwards it 
 | `data` | device → server | `data` | Infusion sensor readings (`InfusPayload`). |
 | `ack` | device → server | `command` (update) | Device confirmation of a command. |
 | `command` | server → device | `command` (insert) | Control commands (`Command`). |
-| `error` | device / client → server | `error` | Device error reports (`ErrorMessage`). |
+| `error` | device / client → server | `error` | Device error reports (`ErrorMessage`). **Broadcast to all clients.** |
+| `notify` | device / client → server | `notify` | Warning notifications (`Notification`) with `low`/`mid`/`warning`/`critical` levels and an `isResolved` flag. **Broadcast to all clients.** |
 
-All of the above categories can be published by a WebSocket client.
+All of the above categories can be published by a WebSocket client. `error` and `notify` are treated as critical: they are stored in MongoDB and pushed to every connected WebSocket client, even clients with no subscriptions.
 
 ### 2.3 Label examples
 
@@ -85,7 +88,7 @@ main.go
 3. If the payload carries the `__origin: "websocket"` marker, it is ignored (it is an echo of a server publish).
 4. The topic is converted to a label by removing the prefix.
 5. The dispatcher processes the category: parse → write/update DB → build event.
-6. The hub finds all subscription patterns matching the label and sends the event to those clients.
+6. The hub finds all subscription patterns matching the label and sends the event to those clients. For `error` and `notify`, the hub instead uses `BroadcastAll`, so every connected client receives the event regardless of subscriptions.
 
 ### 3.3 Outbound flow (WS → MQTT)
 
@@ -227,9 +230,34 @@ It is handled like a publish to `command/test-001` (or `command` when `deviceId`
 | `data` | `data` | `InfusPayload` |
 | `acknowledgement` | `ack` | `Command` after being marked successful |
 | `command` | `command` | Newly stored `Command` |
-| `deviceError` | `error` | `ErrorMessage` |
+| `deviceError` | `error` | `ErrorMessage` — delivered to all clients |
+| `notification` | `notify` | `Notification` — delivered to all clients |
+| `notificationSnapshot` | `notify` | Array of unresolved `Notification` documents, sent once right after connect |
 
-### 6.6 REST history endpoint
+`deviceError` and `notification` bypass subscription filtering on purpose. Clients receive them even if they never sent a `subscribe` message.
+
+### 6.6 Connect-time notification snapshot
+
+Immediately after the WebSocket upgrade, the server queries `notify` for documents whose `isResolved` is not `true` and sends them directly to the new connection:
+
+```json
+{
+  "type": "notificationSnapshot",
+  "data": [
+    {
+      "deviceId": "test-001",
+      "level": "warning",
+      "message": "Infusion bag is almost empty",
+      "isResolved": false,
+      "timestamp": "..."
+    }
+  ]
+}
+```
+
+This happens before any `subscribe` message. Resolved notifications are excluded. Documents created before `isResolved` existed are treated as unresolved because the query uses `isResolved != true`.
+
+### 6.7 REST history endpoint
 
 `GET /history` reads older documents directly from MongoDB. Unlike the WebSocket snapshot, it is not limited to 30 documents and supports pagination.
 
@@ -285,6 +313,7 @@ Prefix: `medical/infusion/`
 | `medical/infusion/ack/<deviceId>` | device → server | `Acknowlegdement` |
 | `medical/infusion/command/<deviceId>` | server → device | `Command` |
 | `medical/infusion/error/<deviceId>` | both directions | `ErrorMessage` |
+| `medical/infusion/notify/<deviceId>` | both directions | `Notification` |
 
 Server subscription: `medical/infusion/#`.
 
@@ -314,6 +343,21 @@ Example `Acknowlegdement`:
 }
 ```
 
+Example `Notification`:
+
+```json
+{
+  "deviceId": "test-001",
+  "patientId": "pat-001-001",
+  "roomId": "room-001",
+  "level": "warning",
+  "message": "Infusion bag is almost empty",
+  "isResolved": false
+}
+```
+
+Known levels are `low`, `mid`, `warning`, and `critical`; other values are accepted. `isResolved` defaults to `false` when a device omits it.
+
 ## 8. Data storage
 
 Database: `infus`
@@ -323,6 +367,7 @@ Database: `infus`
 | `data` | Infusion reading history | `data` path (MQTT or WS) |
 | `command` | Control commands and their status | `command` path (insert), `ack` path (`$set` update) |
 | `error` | Device error history | `error` path |
+| `notify` | Warning notification history | `notify` path |
 
 `timestamp` is added by the server when processing a payload. A command `_id` is an `ObjectID`; the `commandId` in an acknowledgement must be its 24-character hex representation.
 
@@ -331,7 +376,7 @@ Database: `infus`
 | Model | File | Used for |
 |---|---|---|
 | `InfusData`, `InfusPayload` | `src/models/mqtt_model.go` | Infusion sensor data. |
-| `Acknowlegdement`, `ErrorMessage` | `src/models/mqtt_model.go` | Device acknowledgement and errors. |
+| `Acknowlegdement`, `ErrorMessage`, `Notification` | `src/models/mqtt_model.go` | Device acknowledgement, errors, and warning notifications. |
 | `Command[T]` | `src/models/websocket_model.go` | Control commands. |
 | `WSRequest`, `WSAck`, `WSSnapshot` | `src/models/websocket_model.go` | WebSocket protocol. |
 | `WebsocketPayload[T]` | `src/models/websocket_model.go` | Event envelope sent to clients. |
@@ -343,6 +388,7 @@ Database: `infus`
 - MQTT and MongoDB connections do not have dedicated retry/health-check logic; the paho client and Mongo driver handle most cases internally.
 - Snapshots are limited to 30 documents per label to keep messages small. For older data, use `GET /history`.
 - REST history uses `_id` cursors. Timestamp range filters are not supported yet because `timestamp` is stored as a display string rather than a BSON date.
+- The connect-time notification snapshot includes every unresolved document. Add a limit if the backlog can grow large.
 - `GET /history` currently allows all origins; add authentication/authorization before exposing it publicly.
 - A full writer buffer drops messages; the server log records the event.
 

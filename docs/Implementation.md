@@ -22,6 +22,8 @@
 6. Deliver the initial snapshot according to subscribed labels instead of broadcasting it.
 7. Deliver a published message back to the publisher if that client is subscribed to the label.
 8. Expose a REST endpoint for reading older data with pagination.
+9. Treat `error` and `notify` as critical: persist both and broadcast them to every WebSocket client without requiring a subscription.
+10. Support multiple notification levels and an `isResolved` flag, and send only unresolved notifications to a client when it connects.
 
 ## 3. Terminology: label versus topic
 
@@ -69,6 +71,11 @@ Wildcard semantics follow MQTT exactly: subscribing to `data` does **not** recei
                               │ MatchLabel(pattern, label)
                               ▼
                  WS clients subscribed to the matching label
+
+ Error / notify payloads ──▶ Dispatcher ──▶ hub.BroadcastAll(event)
+                                              │ no subscription filter
+                                              ▼
+                                      every connected WS client
 
  WS client ──{action:"publish"}──▶ WS handler
                                    │ validate label
@@ -137,24 +144,27 @@ The legacy format `{ "type": "set", "deviceId": "...", ... }` is still accepted 
 
 | File | Action | Details |
 |---|---|---|
-| `src/constants/label.go` | added | Known label categories, topic prefix categories, and the `__origin` marker constants. |
+| `src/constants/label.go` | added | Known label categories (`data`, `ack`, `command`, `error`, `notify`) and the `__origin` marker constants. |
+| `src/constants/notification.go` | added | Known notification levels: `low`, `mid`, `warning`, `critical`. |
 | `src/constants/mqtt_const.go` | changed | `TOPIC_SUBSCRIBE` removed; wildcard subscription is used in `main.go`. |
 | `src/utils/label.go` | added | `ValidateLabel`, `MatchLabel`, `LabelToTopic`, `TopicToLabel`, `LabelCategory`, `LabelDevice`, `MarkOrigin`, `IsOrigin`. |
-| `src/models/websocket_model.go` | changed | Added `WSRequest`, `WSAck`, `WSSnapshot`; `WebsocketJoinData` removed. |
-| `src/models/mqtt_model.go` | changed | Added `timestamp` field to `ErrorMessage`. |
-| `src/config/websocket.go` | rewritten | Label-based hub with `Subscribe`, `Unsubscribe`, `Deliver`, `Publish`; per-client writer. `Run()` and `Broadcast` removed. |
-| `src/service/dispatcher.go` | added | Shared pipeline for MQTT and WS publish; database snapshots. |
-| `src/service/history.go` | added | Paginated history query with `_id` cursors and sentinel validation errors. |
+| `src/models/websocket_model.go` | changed | Added `WSRequest`, `WSAck`, `WSSnapshot`, `EventNotification`, `EventNotificationSnapshot`; `WebsocketJoinData` removed. |
+| `src/models/mqtt_model.go` | changed | Added `timestamp` to `ErrorMessage` and a `Notification` model with `level`, `isRead`, and `isResolved`. |
+| `src/config/websocket.go` | rewritten | Label-based hub with `Subscribe`, `Unsubscribe`, `Deliver`, `Publish`, and `BroadcastAll` for critical categories; per-client writer. `Run()` and the old global `Broadcast` channel were removed. |
+| `src/service/dispatcher.go` | added | Shared pipeline for MQTT and WS publish, `notify` handling, critical broadcast flag, and database snapshots. |
+| `src/service/history.go` | added | Paginated history query with `_id` cursors, sentinel validation errors, and `notify` collection mapping. |
+| `src/service/notification.go` | added | `UnresolvedNotifications` query filtered on `isResolved != true`. |
 | `src/models/history_model.go` | added | `HistoryResponse` and `APIError` for the REST endpoint. |
 | `src/handler/history_handler.go` | added | `GET /history` request parsing, validation, and JSON responses. |
 | `src/handler/history_handler_test.go` | added | Unit tests for method, label, and limit validation. |
-| `src/service/history_test.go` | added | Unit tests for `_id` extraction and collection mapping. |
+| `src/service/history_test.go` | added | Unit tests for `_id` extraction and collection mapping, including `notify`. |
+| `src/models/notification_test.go` | added | Unit tests for the `isResolved` JSON field and known notification levels. |
 | `src/config/mqtt.go` | changed | Thin handler: map topic → label, skip echoes, call dispatcher. |
-| `src/handler/websocket_handler.go` | rewritten | `action` parsing, validation, ACKs, snapshots, legacy `set` alias. |
+| `src/handler/websocket_handler.go` | rewritten | `action` parsing, validation, ACKs, snapshots, unresolved-notification snapshot on connect, legacy `set` alias. |
 | `main.go` | changed | Initialize dispatcher, attach MQTT client, subscribe to `medical/infusion/#`, register `/ws` and `/history`. |
 | `src/config/database.go` | changed | Fixed cursor close order, `ObjectID` filter, and `$set` update. |
-| `src/utils/label_test.go` | added | Unit tests for wildcards, validation, mapping, and origin marker. |
-| `src/config/websocket_test.go` | added | Unit tests for label routing in the hub. |
+| `src/utils/label_test.go` | added | Unit tests for wildcards, validation, mapping, origin marker, and the `notify` category. |
+| `src/config/websocket_test.go` | added | Unit tests for label routing and `BroadcastAll` in the hub. |
 | `dokumentasi.txt` | added | Record of every change, addition, and deletion. |
 | `.gitIgnore` | changed | `dokumentasi.txt` added to the ignore list. |
 | `docs/Implementation.md` | added | This design document. |
@@ -182,6 +192,9 @@ These bugs sit directly on the touched data path, so they were included in this 
 | `__origin` marker | Prevents echoed publishes from becoming duplicate writes and events. |
 | Per-client writer with buffered channel | A slow client cannot block the MQTT ingestion goroutine. |
 | Cursor pagination with `_id` for history | Stable ordering without adding a new index; works with existing ObjectIDs. |
+| `error` and `notify` bypass subscriptions | They are safety-critical, so every connected client must see them immediately. |
+| Only unresolved notifications are replayed on connect | Resolved items are noise; `isResolved != true` also matches legacy documents without the field. |
+| Notification levels are open-ended | `low`/`mid`/`warning`/`critical` are provided as constants, but custom values are not rejected. |
 
 Known risks:
 
@@ -235,4 +248,43 @@ Existing `timestamp` fields are strings produced by `time.Now().String()`, so le
 - No wildcard labels, no timestamp filters, and no aggregation.
 - The endpoint has no authentication and sends `Access-Control-Allow-Origin: *`.
 - `after` uses the same descending order; it returns documents newer than the cursor, closest first.
+
+## 12. Critical categories: error and notify
+
+### 12.1 Requirement
+
+Errors and warning notifications from devices are safety-critical. Clients must receive them even when they have not subscribed to any label, and both must be persisted.
+
+### 12.2 Implementation
+
+- `LABEL_NOTIFY` was added to the known categories, so `medical/infusion/notify/<deviceId>` is received by the existing wildcard subscription.
+- The `Notification` model captures `deviceId`, optional `patientId`/`roomId`, `level`, `message`, `isRead`, `isResolved`, and a server-generated `timestamp`. Known levels are `low`, `mid`, `warning`, and `critical`; an omitted level defaults to `low`, and custom values are preserved.
+- The dispatcher stores notifications in the `notify` collection and errors in the `error` collection.
+- Both categories set a `broadcastAll` flag. After persistence, the dispatcher calls `Hub.BroadcastAll` instead of `Hub.Publish(label, ...)`.
+- `BroadcastAll` iterates `h.clients` under a read lock and enqueues the event to every connection; it never consults `byLabel`.
+- Events use `type: "deviceError"` and `type: "notification"`.
+
+Because the critical message is emitted only through `BroadcastAll`, there is no duplicate delivery to clients subscribed to `error/#` or `notify/#`.
+
+### 12.3 Effects on other features
+
+- `GET /history?label=notify/<deviceId>` reads the notification history; `GET /history?label=error/<deviceId>` reads the error history.
+- A `#` subscribe snapshot now includes a `notify` group in addition to `data`, `command`, and `error`.
+- WebSocket clients can also publish to `error` and `notify`; those publishes take the same broadcast path.
+
+### 12.4 Connect-time unresolved notification snapshot
+
+Every new WebSocket connection immediately receives an `EventNotificationSnapshot` event:
+
+```json
+{ "type": "notificationSnapshot", "data": [ /* unresolved Notification documents */ ] }
+```
+
+`Dispatcher.UnresolvedNotifications` queries `notify` with `isResolved != true`, sorted by `_id` descending. The filter uses `$ne: true` rather than `false` so documents created before `isResolved` existed are still returned. The handler delivers the snapshot directly to the new client via `Hub.Deliver`, before the read loop starts, so no `subscribe` message is required.
+
+A race is possible if a notification is broadcast in the moment between connection registration and the query: the client may see the same notification twice (once from the broadcast, once from the snapshot). This is acceptable for a safety-oriented stream.
+
+### 12.5 Known limitation
+
+Broadcast cannot guarantee that a client actually processed the message: a full per-client send buffer still drops messages and logs a warning. The broadcast bypasses subscription filtering, not backpressure handling. The connect-time snapshot currently has no limit, so a large unresolved backlog produces a large message.
 
