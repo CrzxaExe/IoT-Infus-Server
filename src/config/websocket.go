@@ -12,21 +12,21 @@ import (
 )
 
 const (
-	// clientSendBuffer menentukan jumlah pesan yang bisa antre per klien.
+	// clientSendBuffer sets how many messages can be queued per client.
 	clientSendBuffer int = 64
 
 	writeWait  time.Duration = 10 * time.Second
 	pingPeriod time.Duration = 30 * time.Second
 )
 
-// WSClient menyimpan koneksi WebSocket, antrean keluar, dan daftar label yang disubscribe.
+// WSClient holds a WebSocket connection, its outbound queue, and subscribed labels.
 type WSClient struct {
 	Conn   *websocket.Conn
 	send   chan []byte
 	labels map[string]bool
 }
 
-// Hub merutekan pesan ke klien berdasarkan label, bukan ke semua klien.
+// Hub routes messages to clients by label instead of to every client.
 type Hub struct {
 	mu      sync.RWMutex
 	clients map[*WSClient]bool
@@ -40,7 +40,7 @@ func CreateHub() *Hub {
 	}
 }
 
-// AddClient mendaftarkan koneksi baru dan mengembalikan wrapper klien.
+// AddClient registers a new connection and returns its client wrapper.
 func (h *Hub) AddClient(conn *websocket.Conn) *WSClient {
 	client := &WSClient{
 		Conn:   conn,
@@ -55,7 +55,7 @@ func (h *Hub) AddClient(conn *websocket.Conn) *WSClient {
 	return client
 }
 
-// RemoveClient menghapus klien dari indeks label dan dari daftar aktif.
+// RemoveClient removes a client from the label index and the active set.
 func (h *Hub) RemoveClient(client *WSClient) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -78,7 +78,7 @@ func (h *Hub) RemoveClient(client *WSClient) {
 	client.labels = make(map[string]bool)
 }
 
-// Subscribe menambahkan pola label untuk sebuah klien.
+// Subscribe adds label patterns for a client.
 func (h *Hub) Subscribe(client *WSClient, labels []string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -96,7 +96,7 @@ func (h *Hub) Subscribe(client *WSClient, labels []string) {
 	}
 }
 
-// Unsubscribe menghapus pola label untuk sebuah klien.
+// Unsubscribe removes label patterns from a client.
 func (h *Hub) Unsubscribe(client *WSClient, labels []string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -118,7 +118,7 @@ func (h *Hub) Unsubscribe(client *WSClient, labels []string) {
 	}
 }
 
-// Labels mengembalikan salinan daftar label klien secara terurut.
+// Labels returns a sorted copy of a client's label patterns.
 func (h *Hub) Labels(client *WSClient) []string {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
@@ -131,8 +131,8 @@ func (h *Hub) Labels(client *WSClient) []string {
 	return result
 }
 
-// Publish mengirim pesan ke semua klien yang pola subscribe-nya cocok dengan label.
-// Mengembalikan jumlah klien yang menerima pesan.
+// Publish sends a message to all clients whose subscription patterns match the label.
+// It returns the number of clients that received the message.
 func (h *Hub) Publish(label string, message []byte) int {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
@@ -150,8 +150,8 @@ func (h *Hub) Publish(label string, message []byte) int {
 	return delivered
 }
 
-// BroadcastAll mengirim pesan ke semua klien aktif tanpa melihat subscribe.
-// Dipakai untuk pesan kritikal seperti error dan notification.
+// BroadcastAll sends a message to every active client regardless of subscriptions.
+// It is used for critical events such as errors and notifications.
 func (h *Hub) BroadcastAll(message []byte) int {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
@@ -162,7 +162,7 @@ func (h *Hub) BroadcastAll(message []byte) int {
 	return len(h.clients)
 }
 
-// Deliver mengirim pesan langsung ke satu klien (dipakai untuk ACK).
+// Deliver sends a message directly to one client (used for ACKs).
 func (h *Hub) Deliver(client *WSClient, message []byte) {
 	h.mu.RLock()
 	active := h.clients[client]
@@ -181,8 +181,8 @@ func (c *WSClient) enqueue(message []byte) {
 	}
 }
 
-// WritePump menulis pesan keluar dari goroutine khusus agar client lambat
-// tidak memblokir jalur MQTT. Ping juga dikirim berkala untuk menjaga koneksi.
+// WritePump writes outbound messages from a dedicated goroutine so a slow client
+// does not block the MQTT path. Pings are sent periodically to keep the connection alive.
 func (c *WSClient) WritePump() {
 	ticker := time.NewTicker(pingPeriod)
 	defer ticker.Stop()

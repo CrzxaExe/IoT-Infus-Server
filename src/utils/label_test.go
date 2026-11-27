@@ -28,7 +28,7 @@ func TestMatchLabel(t *testing.T) {
 
 	for _, test := range tests {
 		if got := MatchLabel(test.pattern, test.label); got != test.want {
-			t.Errorf("MatchLabel(%q, %q) = %v, ingin %v", test.pattern, test.label, got, test.want)
+			t.Errorf("MatchLabel(%q, %q) = %v, want %v", test.pattern, test.label, got, test.want)
 		}
 	}
 }
@@ -37,23 +37,23 @@ func TestValidateLabel(t *testing.T) {
 	validSubscribe := []string{"data", "data/test-001", "data/+", "data/#", "ack/#", "#", "command", "error/test-001", "notify/test-001"}
 	for _, label := range validSubscribe {
 		if err := ValidateLabel(label, true); err != nil {
-			t.Errorf("ValidateLabel(%q, true) gagal: %v", label, err)
+			t.Errorf("ValidateLabel(%q, true) failed: %v", label, err)
 		}
 	}
 
 	invalid := []string{"", "data/", "/data", "sensor/test-001", "data/a/b/c", "data/#/extra", "data/a#", "data/a+b"}
 	for _, label := range invalid {
 		if err := ValidateLabel(label, true); err == nil {
-			t.Errorf("ValidateLabel(%q, true) seharusnya gagal", label)
+			t.Errorf("ValidateLabel(%q, true) should fail", label)
 		}
 	}
 
 	if err := ValidateLabel("data/test-001", false); err != nil {
-		t.Errorf("label konkret ditolak saat publish: %v", err)
+		t.Errorf("concrete label rejected on publish: %v", err)
 	}
 	for _, label := range []string{"data/+", "data/#", "#"} {
 		if err := ValidateLabel(label, false); err == nil {
-			t.Errorf("ValidateLabel(%q, false) seharusnya gagal", label)
+			t.Errorf("ValidateLabel(%q, false) should fail", label)
 		}
 	}
 }
@@ -70,7 +70,7 @@ func TestLabelTopicConversion(t *testing.T) {
 		t.Fatalf("TopicToLabel = %q, %v", got, ok)
 	}
 	if _, ok := TopicToLabel("other/data/test-001"); ok {
-		t.Fatal("topic dengan prefix berbeda seharusnya ditolak")
+		t.Fatal("topic with a different prefix should be rejected")
 	}
 
 	if got := LabelCategory(label); got != constants.LABEL_DATA {
@@ -80,31 +80,31 @@ func TestLabelTopicConversion(t *testing.T) {
 		t.Errorf("LabelDevice = %q", got)
 	}
 	if got := LabelDevice("data"); got != "" {
-		t.Errorf("LabelDevice tanpa device = %q", got)
+		t.Errorf("LabelDevice without device = %q", got)
 	}
 }
 
 func TestOriginMarker(t *testing.T) {
 	payload := []byte(`{"deviceId":"test-001","data":{"tpm":30}}`)
 	if IsOrigin(payload) {
-		t.Fatal("payload biasa tidak boleh terdeteksi sebagai echo")
+		t.Fatal("plain payload must not be detected as an echo")
 	}
 
 	marked, err := MarkOrigin(payload)
 	if err != nil {
-		t.Fatalf("MarkOrigin gagal: %v", err)
+		t.Fatalf("MarkOrigin failed: %v", err)
 	}
 	if !IsOrigin(marked) {
-		t.Fatalf("penanda tidak terdeteksi: %s", marked)
+		t.Fatalf("origin marker not detected: %s", marked)
 	}
 	if string(payload) != `{"deviceId":"test-001","data":{"tpm":30}}` {
-		t.Fatal("MarkOrigin mengubah payload asli")
+		t.Fatal("MarkOrigin modified the original payload")
 	}
 
 	if _, err := MarkOrigin([]byte(`[1,2,3]`)); err == nil {
-		t.Fatal("payload array seharusnya ditolak")
+		t.Fatal("array payload should be rejected")
 	}
 	if IsOrigin([]byte(`bukan json`)) {
-		t.Fatal("payload bukan json seharusnya bukan echo")
+		t.Fatal("non-JSON payload should not be an echo")
 	}
 }

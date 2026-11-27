@@ -9,8 +9,8 @@ import (
 	mqtt "github.com/eclipse/paho.mqtt.golang"
 )
 
-// MessageDispatcher dipenuhi oleh service.Dispatcher.
-// Interface ini didefinisikan di sini agar paket config tidak mengimpor paket service.
+// MessageDispatcher is implemented by service.Dispatcher.
+// The interface lives here so package config does not need to import package service.
 type MessageDispatcher interface {
 	Dispatch(label string, payload []byte, fromWS bool) error
 }
@@ -21,20 +21,20 @@ func CreateClient(configs Configuration, dispatcher MessageDispatcher) mqtt.Clie
 	opts.SetClientID(configs.ClientName)
 
 	opts.SetDefaultPublishHandler(func(c mqtt.Client, m mqtt.Message) {
-		// Pesan yang dipublish server sendiri sudah diproses di jalur WebSocket.
+		// Messages published by the server are already handled on the WebSocket path.
 		if utils.IsOrigin(m.Payload()) {
-			log.Printf("[MQTT] abaikan echo dari %s", m.Topic())
+			log.Printf("[MQTT] ignoring echo from %s", m.Topic())
 			return
 		}
 
 		label, ok := utils.TopicToLabel(m.Topic())
 		if !ok {
-			log.Printf("[MQTT] topic di luar skema: %s", m.Topic())
+			log.Printf("[MQTT] topic outside expected scheme: %s", m.Topic())
 			return
 		}
 
 		if err := dispatcher.Dispatch(label, m.Payload(), false); err != nil {
-			log.Printf("[MQTT] gagal memproses %s: %v", m.Topic(), err)
+			log.Printf("[MQTT] failed to process %s: %v", m.Topic(), err)
 		}
 	})
 

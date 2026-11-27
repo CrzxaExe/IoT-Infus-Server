@@ -31,8 +31,8 @@ func ServeWS(hub *config.Hub, dispatcher *service.Dispatcher, w http.ResponseWri
 
 	go client.WritePump()
 
-	// Notifikasi yang belum selesai selalu dikirim saat koneksi dibuka,
-	// tanpa menunggu client melakukan subscribe.
+	// Unresolved notifications are always sent when a connection opens,
+	// without waiting for the client to subscribe.
 	sendUnresolvedNotifications(hub, dispatcher, client)
 
 	for {
@@ -44,7 +44,7 @@ func ServeWS(hub *config.Hub, dispatcher *service.Dispatcher, w http.ResponseWri
 		var request models.WSRequest
 		if err := json.Unmarshal(payload, &request); err != nil {
 			log.Println("Failed to parse websocket:", err)
-			sendError(hub, client, "", "payload bukan JSON yang valid")
+			sendError(hub, client, "", "payload is not valid JSON")
 			continue
 		}
 
@@ -62,7 +62,7 @@ func handleAction(hub *config.Hub, dispatcher *service.Dispatcher, client *confi
 	case models.ActionSubscribe:
 		labels := filterLabels(request.Labels, true)
 		if len(labels) == 0 {
-			sendError(hub, client, request.RequestID, "tidak ada label valid untuk disubscribe")
+			sendError(hub, client, request.RequestID, "no valid labels to subscribe to")
 			return
 		}
 
@@ -80,7 +80,7 @@ func handleAction(hub *config.Hub, dispatcher *service.Dispatcher, client *confi
 	case models.ActionUnsubscribe:
 		labels := filterLabels(request.Labels, true)
 		if len(labels) == 0 {
-			sendError(hub, client, request.RequestID, "tidak ada label valid untuk diunsubscribe")
+			sendError(hub, client, request.RequestID, "no valid labels to unsubscribe from")
 			return
 		}
 
@@ -94,16 +94,16 @@ func handleAction(hub *config.Hub, dispatcher *service.Dispatcher, client *confi
 	case models.ActionPublish:
 		label := request.Label
 		if err := utils.ValidateLabel(label, false); err != nil {
-			sendError(hub, client, request.RequestID, fmt.Sprintf("label tidak valid: %s", label))
+			sendError(hub, client, request.RequestID, fmt.Sprintf("invalid label: %s", label))
 			return
 		}
 		if len(request.Data) == 0 || string(request.Data) == "null" {
-			sendError(hub, client, request.RequestID, "field data tidak boleh kosong")
+			sendError(hub, client, request.RequestID, "data field must not be empty")
 			return
 		}
 
 		if err := dispatcher.Dispatch(label, request.Data, true); err != nil {
-			log.Printf("[WS] gagal publish ke %s: %v", label, err)
+			log.Printf("[WS] failed to publish to %s: %v", label, err)
 			sendError(hub, client, request.RequestID, err.Error())
 			return
 		}
@@ -115,16 +115,16 @@ func handleAction(hub *config.Hub, dispatcher *service.Dispatcher, client *confi
 		})
 
 	default:
-		sendError(hub, client, request.RequestID, fmt.Sprintf("action tidak dikenal: %s", request.Action))
+		sendError(hub, client, request.RequestID, fmt.Sprintf("unknown action: %s", request.Action))
 	}
 }
 
-// handleLegacy menjaga kompatibilitas dengan format {"type":"set", ...}.
+// handleLegacy keeps compatibility with the {"type":"set", ...} format.
 func handleLegacy(hub *config.Hub, dispatcher *service.Dispatcher, client *config.WSClient, payload []byte) {
 	var command models.Command[any]
 	if err := json.Unmarshal(payload, &command); err != nil || command.Type != "set" {
-		log.Println("[WS] pesan tanpa action atau type=set diabaikan")
-		sendError(hub, client, "", "action wajib diisi atau gunakan type=set")
+		log.Println("[WS] message without action or type=set ignored")
+		sendError(hub, client, "", "action is required or use type=set")
 		return
 	}
 
@@ -134,7 +134,7 @@ func handleLegacy(hub *config.Hub, dispatcher *service.Dispatcher, client *confi
 	}
 
 	if err := dispatcher.Dispatch(label, payload, true); err != nil {
-		log.Printf("[WS] gagal memproses command lama: %v", err)
+		log.Printf("[WS] failed to process legacy command: %v", err)
 		sendError(hub, client, "", err.Error())
 		return
 	}
@@ -173,12 +173,11 @@ func sendError(hub *config.Hub, client *config.WSClient, requestID string, messa
 	})
 }
 
-// sendUnresolvedNotifications mengirim riwayat notifikasi yang belum di-resolve
-// langsung ke client yang baru terhubung.
+// sendUnresolvedNotifications sends unresolved notifications directly to a newly connected client.
 func sendUnresolvedNotifications(hub *config.Hub, dispatcher *service.Dispatcher, client *config.WSClient) {
 	notifications, err := dispatcher.UnresolvedNotifications()
 	if err != nil {
-		log.Printf("[WS] gagal mengambil notifikasi belum selesai: %v", err)
+		log.Printf("[WS] failed to fetch unresolved notifications: %v", err)
 		return
 	}
 
@@ -187,7 +186,7 @@ func sendUnresolvedNotifications(hub *config.Hub, dispatcher *service.Dispatcher
 		Data: notifications,
 	})
 	if err != nil {
-		log.Println("[WS] gagal membuat snapshot notifikasi:", err)
+		log.Println("[WS] failed to build notification snapshot:", err)
 		return
 	}
 	hub.Deliver(client, message)

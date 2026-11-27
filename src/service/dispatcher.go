@@ -19,7 +19,7 @@ import (
 
 const snapshotLimit int64 = 30
 
-// Dispatcher adalah pipeline bersama untuk pesan dari MQTT maupun publish WebSocket.
+// Dispatcher is the shared pipeline for messages from MQTT and WebSocket publishes.
 type Dispatcher struct {
 	hub        *config.Hub
 	database   *mongo.Client
@@ -33,14 +33,14 @@ func NewDispatcher(hub *config.Hub, database *mongo.Client) *Dispatcher {
 	}
 }
 
-// AttachMQTT dipanggil setelah klien MQTT berhasil dibuat.
+// AttachMQTT is called after the MQTT client has been created.
 func (d *Dispatcher) AttachMQTT(client mqtt.Client) {
 	d.mqttClient = client
 }
 
-// Dispatch memproses payload sesuai kategori label.
-// fromWS = true menandakan pesan berasal dari publish klien WebSocket sehingga
-// harus diteruskan juga ke broker MQTT.
+// Dispatch processes a payload according to its label category.
+// fromWS = true means the message came from a WebSocket client publish and
+// must also be forwarded to the MQTT broker.
 func (d *Dispatcher) Dispatch(label string, payload []byte, fromWS bool) error {
 	if err := utils.ValidateLabel(label, false); err != nil {
 		return fmt.Errorf("%w: %v", ErrInvalidLabel, err)
@@ -50,20 +50,20 @@ func (d *Dispatcher) Dispatch(label string, payload []byte, fromWS bool) error {
 	var eventType string
 	var eventData any
 
-	// Error dan notification bersifat kritikal: dikirim ke semua klien
-	// tanpa memperhatikan label yang disubscribe.
+	// Error and notification events are critical: they are sent to all clients
+	// regardless of subscribed labels.
 	broadcastAll := false
 
 	switch category {
 	case constants.LABEL_DATA:
 		data, err := utils.ParseInto[models.InfusPayload](payload)
 		if err != nil {
-			return fmt.Errorf("gagal parse data infus: %w", err)
+			return fmt.Errorf("failed to parse infusion data: %w", err)
 		}
 		data.Timestamp = time.Now().String()
 
 		if _, err := config.InsertOne(d.database, "data", data); err != nil {
-			return fmt.Errorf("gagal menyimpan data infus: %w", err)
+			return fmt.Errorf("failed to store infusion data: %w", err)
 		}
 		eventType = models.EventData
 		eventData = *data
@@ -71,12 +71,12 @@ func (d *Dispatcher) Dispatch(label string, payload []byte, fromWS bool) error {
 	case constants.LABEL_ACK:
 		ack, err := utils.ParseInto[models.Acknowlegdement](payload)
 		if err != nil {
-			return fmt.Errorf("gagal parse acknowledgement: %w", err)
+			return fmt.Errorf("failed to parse acknowledgement: %w", err)
 		}
 
 		objectID, err := bson.ObjectIDFromHex(ack.CommandID)
 		if err != nil {
-			return fmt.Errorf("commandId bukan ObjectID yang valid: %w", err)
+			return fmt.Errorf("commandId is not a valid ObjectID: %w", err)
 		}
 
 		command := config.FindOne[models.Command[any]](
@@ -85,7 +85,7 @@ func (d *Dispatcher) Dispatch(label string, payload []byte, fromWS bool) error {
 			bson.D{{Key: "_id", Value: objectID}},
 		)
 		if command == nil {
-			return fmt.Errorf("command tidak ditemukan: %s", ack.CommandID)
+			return fmt.Errorf("command not found: %s", ack.CommandID)
 		}
 
 		successTimestamp := time.Now().String()
@@ -99,7 +99,7 @@ func (d *Dispatcher) Dispatch(label string, payload []byte, fromWS bool) error {
 			bson.D{{Key: "_id", Value: command.ID}},
 			update,
 		); err != nil {
-			return fmt.Errorf("gagal memperbarui command: %w", err)
+			return fmt.Errorf("failed to update command: %w", err)
 		}
 
 		command.IsSuccess = true
@@ -110,7 +110,7 @@ func (d *Dispatcher) Dispatch(label string, payload []byte, fromWS bool) error {
 	case constants.LABEL_COMMAND:
 		command, err := utils.ParseInto[models.Command[any]](payload)
 		if err != nil {
-			return fmt.Errorf("gagal parse command: %w", err)
+			return fmt.Errorf("failed to parse command: %w", err)
 		}
 		if command.ID.IsZero() {
 			command.ID = bson.NewObjectID()
@@ -119,7 +119,7 @@ func (d *Dispatcher) Dispatch(label string, payload []byte, fromWS bool) error {
 		command.IsSuccess = false
 
 		if _, err := config.InsertOne(d.database, "command", command); err != nil {
-			return fmt.Errorf("gagal menyimpan command: %w", err)
+			return fmt.Errorf("failed to store command: %w", err)
 		}
 		eventType = models.EventCommand
 		eventData = *command
@@ -127,12 +127,12 @@ func (d *Dispatcher) Dispatch(label string, payload []byte, fromWS bool) error {
 	case constants.LABEL_ERROR:
 		message, err := utils.ParseInto[models.ErrorMessage](payload)
 		if err != nil {
-			return fmt.Errorf("gagal parse error message: %w", err)
+			return fmt.Errorf("failed to parse error message: %w", err)
 		}
 		message.Timestamp = time.Now().String()
 
 		if _, err := config.InsertOne(d.database, "error", message); err != nil {
-			return fmt.Errorf("gagal menyimpan error message: %w", err)
+			return fmt.Errorf("failed to store error message: %w", err)
 		}
 		eventType = models.EventDeviceError
 		eventData = *message
@@ -141,7 +141,7 @@ func (d *Dispatcher) Dispatch(label string, payload []byte, fromWS bool) error {
 	case constants.LABEL_NOTIFY:
 		notification, err := utils.ParseInto[models.Notification](payload)
 		if err != nil {
-			return fmt.Errorf("gagal parse notification: %w", err)
+			return fmt.Errorf("failed to parse notification: %w", err)
 		}
 		if notification.Level == "" {
 			notification.Level = constants.NOTIFY_LEVEL_LOW
@@ -149,14 +149,14 @@ func (d *Dispatcher) Dispatch(label string, payload []byte, fromWS bool) error {
 		notification.Timestamp = time.Now().String()
 
 		if _, err := config.InsertOne(d.database, "notify", notification); err != nil {
-			return fmt.Errorf("gagal menyimpan notification: %w", err)
+			return fmt.Errorf("failed to store notification: %w", err)
 		}
 		eventType = models.EventNotification
 		eventData = *notification
 		broadcastAll = true
 
 	default:
-		return fmt.Errorf("kategori label tidak dikenal: %s", category)
+		return fmt.Errorf("unknown label category: %s", category)
 	}
 
 	if fromWS {
@@ -170,39 +170,39 @@ func (d *Dispatcher) Dispatch(label string, payload []byte, fromWS bool) error {
 		Data: eventData,
 	})
 	if err != nil {
-		return fmt.Errorf("gagal membuat event websocket: %w", err)
+		return fmt.Errorf("failed to build websocket event: %w", err)
 	}
 
 	var delivered int
 	if broadcastAll {
 		delivered = d.hub.BroadcastAll(message)
-		log.Printf("[Dispatcher] %s > %s (broadcast ke %d klien)", eventType, label, delivered)
+		log.Printf("[Dispatcher] %s > %s (broadcast to %d clients)", eventType, label, delivered)
 	} else {
 		delivered = d.hub.Publish(label, message)
-		log.Printf("[Dispatcher] %s > %s (%d subscriber)", eventType, label, delivered)
+		log.Printf("[Dispatcher] %s > %s (%d subscribers)", eventType, label, delivered)
 	}
 	return nil
 }
 
 func (d *Dispatcher) publishMQTT(label string, payload []byte) error {
 	if d.mqttClient == nil {
-		return fmt.Errorf("klien MQTT belum terhubung")
+		return fmt.Errorf("MQTT client is not connected")
 	}
 
 	outgoing, err := utils.MarkOrigin(payload)
 	if err != nil {
-		return fmt.Errorf("payload publish harus objek JSON: %w", err)
+		return fmt.Errorf("publish payload must be a JSON object: %w", err)
 	}
 
 	token := d.mqttClient.Publish(utils.LabelToTopic(label), 1, false, outgoing)
 	token.Wait()
 	if err := token.Error(); err != nil {
-		return fmt.Errorf("gagal publish ke MQTT: %w", err)
+		return fmt.Errorf("failed to publish to MQTT: %w", err)
 	}
 	return nil
 }
 
-// Snapshot mengambil dokumen terakhir untuk tiap label yang disubscribe.
+// Snapshot fetches the latest documents for each subscribed label.
 func (d *Dispatcher) Snapshot(labels []string) models.WSSnapshot {
 	snapshot := make(models.WSSnapshot)
 
@@ -221,7 +221,7 @@ func (d *Dispatcher) Snapshot(labels []string) models.WSSnapshot {
 			} {
 				rows, err := d.fetchCategory(category, bson.D{})
 				if err != nil {
-					log.Printf("[Snapshot] gagal mengambil %s: %v", category, err)
+					log.Printf("[Snapshot] failed to fetch %s: %v", category, err)
 					continue
 				}
 				grouped[category] = rows
@@ -237,7 +237,7 @@ func (d *Dispatcher) Snapshot(labels []string) models.WSSnapshot {
 
 		rows, err := d.fetchCategory(utils.LabelCategory(label), filter)
 		if err != nil {
-			log.Printf("[Snapshot] gagal mengambil %s: %v", label, err)
+			log.Printf("[Snapshot] failed to fetch %s: %v", label, err)
 			continue
 		}
 		snapshot[label] = rows
@@ -261,6 +261,6 @@ func (d *Dispatcher) fetchCategory(category string, filter bson.D) (any, error) 
 	case constants.LABEL_NOTIFY:
 		return config.FetchData[models.Notification](d.database, "notify", filter, opts)
 	default:
-		return nil, fmt.Errorf("kategori label tidak dikenal: %s", category)
+		return nil, fmt.Errorf("unknown label category: %s", category)
 	}
 }

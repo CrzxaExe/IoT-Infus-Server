@@ -24,20 +24,20 @@ func TestHubPublishByLabel(t *testing.T) {
 	hub.Subscribe(ackClient, []string{"ack/#"})
 
 	if got := hub.Publish("data/test-001", []byte("data")); got != 1 {
-		t.Fatalf("Publish data = %d penerima, ingin 1", got)
+		t.Fatalf("Publish data = %d recipients, want 1", got)
 	}
 	if message := nextMessage(dataClient); string(message) != "data" {
-		t.Errorf("klien data menerima %q", message)
+		t.Errorf("data client received %q", message)
 	}
 	if message := nextMessage(ackClient); message != nil {
-		t.Errorf("klien ack tidak boleh menerima pesan, dapat %q", message)
+		t.Errorf("ack client must not receive a message, got %q", message)
 	}
 
 	if got := hub.Publish("ack/test-001", []byte("ack")); got != 1 {
-		t.Fatalf("Publish ack = %d penerima, ingin 1", got)
+		t.Fatalf("Publish ack = %d recipients, want 1", got)
 	}
 	if message := nextMessage(ackClient); string(message) != "ack" {
-		t.Errorf("klien ack menerima %q", message)
+		t.Errorf("ack client received %q", message)
 	}
 }
 
@@ -52,29 +52,29 @@ func TestHubWildcardAndExactLabel(t *testing.T) {
 	hub.Subscribe(all, []string{"#"})
 
 	if got := hub.Publish("data", []byte("a")); got != 2 {
-		t.Errorf("Publish data = %d penerima, ingin 2", got)
+		t.Errorf("Publish data = %d recipients, want 2", got)
 	}
 	if got := hub.Publish("data/test-001", []byte("b")); got != 2 {
-		t.Errorf("Publish data/test-001 = %d penerima, ingin 2", got)
+		t.Errorf("Publish data/test-001 = %d recipients, want 2", got)
 	}
 	if got := hub.Publish("error/test-001", []byte("c")); got != 1 {
-		t.Errorf("Publish error/test-001 = %d penerima, ingin 1", got)
+		t.Errorf("Publish error/test-001 = %d recipients, want 1", got)
 	}
 
 	if message := nextMessage(exact); string(message) != "a" {
-		t.Errorf("klien exact menerima %q, ingin a", message)
+		t.Errorf("exact client received %q, want a", message)
 	}
 	if message := nextMessage(wildcard); string(message) != "b" {
-		t.Errorf("klien wildcard menerima %q, ingin b", message)
+		t.Errorf("wildcard client received %q, want b", message)
 	}
 	if message := nextMessage(all); string(message) != "a" {
-		t.Errorf("klien all menerima %q, ingin a", message)
+		t.Errorf("all client received %q, want a", message)
 	}
 	if message := nextMessage(all); string(message) != "b" {
-		t.Errorf("klien all menerima %q, ingin b", message)
+		t.Errorf("all client received %q, want b", message)
 	}
 	if message := nextMessage(all); string(message) != "c" {
-		t.Errorf("klien all menerima %q, ingin c", message)
+		t.Errorf("all client received %q, want c", message)
 	}
 }
 
@@ -86,13 +86,13 @@ func TestHubBroadcastAll(t *testing.T) {
 	hub.Subscribe(subscribed, []string{"data/#"})
 
 	if got := hub.BroadcastAll([]byte("critical")); got != 2 {
-		t.Fatalf("BroadcastAll = %d penerima, ingin 2", got)
+		t.Fatalf("BroadcastAll = %d recipients, want 2", got)
 	}
 	if message := nextMessage(subscribed); string(message) != "critical" {
-		t.Errorf("klien subscribed menerima %q", message)
+		t.Errorf("subscribed client received %q", message)
 	}
 	if message := nextMessage(unsubscribed); string(message) != "critical" {
-		t.Errorf("klien tanpa subscribe menerima %q", message)
+		t.Errorf("unsubscribed client received %q", message)
 	}
 }
 
@@ -105,17 +105,17 @@ func TestHubUnsubscribeAndRemove(t *testing.T) {
 
 	labels := hub.Labels(client)
 	if len(labels) != 1 || labels[0] != "ack/#" {
-		t.Fatalf("Labels setelah unsubscribe = %v", labels)
+		t.Fatalf("Labels after unsubscribe = %v", labels)
 	}
 	if got := hub.Publish("data/test-001", []byte("data")); got != 0 {
-		t.Errorf("klien masih menerima data setelah unsubscribe: %d", got)
+		t.Errorf("client still receives data after unsubscribe: %d", got)
 	}
 	if got := hub.Publish("ack/test-001", []byte("ack")); got != 1 {
-		t.Errorf("klien tidak menerima ack: %d", got)
+		t.Errorf("client did not receive ack: %d", got)
 	}
 
 	hub.RemoveClient(client)
 	if got := hub.Publish("ack/test-001", []byte("ack")); got != 0 {
-		t.Errorf("klien masih terdaftar setelah RemoveClient: %d", got)
+		t.Errorf("client still registered after RemoveClient: %d", got)
 	}
 }

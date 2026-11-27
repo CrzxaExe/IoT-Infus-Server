@@ -11,7 +11,7 @@ import (
 	"CrzxaExe/infus-server/src/service"
 )
 
-// ServeHistory menangani GET /history untuk membaca data lama dari MongoDB.
+// ServeHistory handles GET /history for reading historical data from MongoDB.
 func ServeHistory(dispatcher *service.Dispatcher, w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Access-Control-Allow-Origin", "*")
@@ -47,20 +47,20 @@ func ServeHistory(dispatcher *service.Dispatcher, w http.ResponseWriter, r *http
 			writeAPIError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		log.Printf("[REST] gagal membaca history %s: %v", label, err)
+		log.Printf("[REST] failed to read history %s: %v", label, err)
 		writeAPIError(w, http.StatusInternalServerError, "failed to read history")
 		return
 	}
 
 	w.WriteHeader(http.StatusOK)
 	if err := json.NewEncoder(w).Encode(result); err != nil {
-		log.Println("[REST] gagal menulis respons history:", err)
+		log.Println("[REST] failed to write history response:", err)
 	}
 }
 
 func writeAPIError(w http.ResponseWriter, status int, message string) {
 	w.WriteHeader(status)
 	if err := json.NewEncoder(w).Encode(models.APIError{Error: message}); err != nil {
-		log.Println("[REST] gagal menulis respons error:", err)
+		log.Println("[REST] failed to write error response:", err)
 	}
 }

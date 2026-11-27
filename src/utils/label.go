@@ -8,59 +8,59 @@ import (
 	"CrzxaExe/infus-server/src/constants"
 )
 
-// ValidateLabel memeriksa sintaks label WebSocket.
+// ValidateLabel checks WebSocket label syntax.
 //
-// Label berbentuk <kategori>[/<deviceId>]. Wildcard '+' dan '#' hanya boleh
-// dipakai saat subscribe (allowWildcard = true).
+// Labels have the form <category>[/<deviceId>]. Wildcards '+' and '#' are only
+// allowed when subscribing (allowWildcard = true).
 func ValidateLabel(label string, allowWildcard bool) error {
 	if label == "" {
-		return fmt.Errorf("label tidak boleh kosong")
+		return fmt.Errorf("label must not be empty")
 	}
 
 	parts := strings.Split(label, "/")
 	if len(parts) > 2 {
-		return fmt.Errorf("label memiliki terlalu banyak segmen: %s", label)
+		return fmt.Errorf("label has too many segments: %s", label)
 	}
 	for _, part := range parts {
 		if part == "" {
-			return fmt.Errorf("segmen label kosong: %s", label)
+			return fmt.Errorf("empty label segment: %s", label)
 		}
 	}
 
 	for i, part := range parts {
 		if !allowWildcard && strings.ContainsAny(part, "+#") {
-			return fmt.Errorf("wildcard tidak diperbolehkan untuk publish: %s", label)
+			return fmt.Errorf("wildcards are not allowed when publishing: %s", label)
 		}
 		if part == "#" {
 			if i != len(parts)-1 {
-				return fmt.Errorf("'#' hanya boleh di segmen terakhir: %s", label)
+				return fmt.Errorf("'#' is only allowed in the last segment: %s", label)
 			}
 			continue
 		}
 		if strings.Contains(part, "#") {
-			return fmt.Errorf("'#' harus menjadi segmen penuh: %s", label)
+			return fmt.Errorf("'#' must be a full segment: %s", label)
 		}
 		if part == "+" {
 			continue
 		}
 		if strings.Contains(part, "+") {
-			return fmt.Errorf("'+' harus menjadi segmen penuh: %s", label)
+			return fmt.Errorf("'+' must be a full segment: %s", label)
 		}
 	}
 
-	// Label "#" berarti semua kategori dan hanya valid untuk subscribe.
+	// Label "#" means all categories and is only valid for subscribe.
 	if parts[0] == "#" {
 		return nil
 	}
 	if !constants.LABEL_CATEGORIES[parts[0]] {
-		return fmt.Errorf("kategori label tidak dikenal: %s", parts[0])
+		return fmt.Errorf("unknown label category: %s", parts[0])
 	}
 
 	return nil
 }
 
-// MatchLabel mencocokkan label konkret dengan pola subscribe ala MQTT.
-// '+' cocok dengan satu segmen, '#' cocok dengan sisa segmen dan harus terakhir.
+// MatchLabel matches a concrete label against an MQTT-style subscription pattern.
+// '+' matches one segment; '#' matches the remaining segments and must be last.
 func MatchLabel(pattern string, label string) bool {
 	patternParts := strings.Split(pattern, "/")
 	labelParts := strings.Split(label, "/")
@@ -83,12 +83,12 @@ func MatchLabel(pattern string, label string) bool {
 	return len(patternParts) == len(labelParts)
 }
 
-// LabelToTopic mengubah label WebSocket menjadi topic MQTT.
+// LabelToTopic converts a WebSocket label into an MQTT topic.
 func LabelToTopic(label string) string {
 	return constants.TOPIC + "/" + label
 }
 
-// TopicToLabel mengubah topic MQTT menjadi label WebSocket.
+// TopicToLabel converts an MQTT topic into a WebSocket label.
 func TopicToLabel(topic string) (string, bool) {
 	prefix := constants.TOPIC + "/"
 	if !strings.HasPrefix(topic, prefix) {
@@ -102,12 +102,12 @@ func TopicToLabel(topic string) (string, bool) {
 	return label, true
 }
 
-// LabelCategory mengambil segmen kategori dari sebuah label.
+// LabelCategory extracts the category segment from a label.
 func LabelCategory(label string) string {
 	return strings.Split(label, "/")[0]
 }
 
-// LabelDevice mengambil segmen deviceId dari sebuah label, bila ada.
+// LabelDevice extracts the deviceId segment from a label, if present.
 func LabelDevice(label string) string {
 	parts := strings.Split(label, "/")
 	if len(parts) > 1 {
@@ -116,15 +116,15 @@ func LabelDevice(label string) string {
 	return ""
 }
 
-// MarkOrigin menyisipkan penanda asal ke payload JSON agar echo dari broker
-// tidak diproses ulang oleh handler MQTT. Payload harus berupa objek JSON.
+// MarkOrigin inserts an origin marker into a JSON payload so broker echoes
+// are not processed again by the MQTT handler. The payload must be a JSON object.
 func MarkOrigin(payload []byte) ([]byte, error) {
 	var object map[string]json.RawMessage
 	if err := json.Unmarshal(payload, &object); err != nil {
 		return nil, err
 	}
 	if object == nil {
-		return nil, fmt.Errorf("payload publish harus berupa objek JSON")
+		return nil, fmt.Errorf("publish payload must be a JSON object")
 	}
 
 	value, err := json.Marshal(constants.ORIGIN_WEBSOCKET)
@@ -136,7 +136,7 @@ func MarkOrigin(payload []byte) ([]byte, error) {
 	return json.Marshal(object)
 }
 
-// IsOrigin mengecek apakah payload berasal dari publish server sendiri.
+// IsOrigin checks whether a payload came from the server's own publish.
 func IsOrigin(payload []byte) bool {
 	var object map[string]json.RawMessage
 	if err := json.Unmarshal(payload, &object); err != nil {

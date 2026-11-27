@@ -6,14 +6,14 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
-// Aksi yang dikirim klien WebSocket ke server.
+// Actions sent by a WebSocket client to the server.
 const (
 	ActionSubscribe   string = "subscribe"
 	ActionUnsubscribe string = "unsubscribe"
 	ActionPublish     string = "publish"
 )
 
-// Jenis pesan yang dikirim server ke klien WebSocket.
+// Message types sent by the server to WebSocket clients.
 const (
 	EventSubscribed      string = "subscribed"
 	EventUnsubscribed    string = "unsubscribed"
@@ -56,7 +56,7 @@ type Command[T any] struct {
 	Data T `json:"data" bson:"data"`
 }
 
-// WSRequest adalah pesan kontrol yang dikirim klien WebSocket.
+// WSRequest is a control message sent by a WebSocket client.
 type WSRequest struct {
 	Action    string          `json:"action"`
 	RequestID string          `json:"requestId,omitempty"`
@@ -66,10 +66,10 @@ type WSRequest struct {
 	Data      json.RawMessage `json:"data,omitempty"`
 }
 
-// WSSnapshot memetakan label ke kumpulan dokumen terakhir dari database.
+// WSSnapshot maps labels to the latest documents from the database.
 type WSSnapshot map[string]any
 
-// WSAck adalah balasan kontrol dari server ke klien WebSocket.
+// WSAck is a control acknowledgement sent by the server to a WebSocket client.
 type WSAck struct {
 	Type      string     `json:"type"`
 	RequestID string     `json:"requestId,omitempty"`
@@ -79,7 +79,7 @@ type WSAck struct {
 	Data      WSSnapshot `json:"data,omitempty"`
 }
 
-// Models used to wrapping data into Websocket clients
+// Models used to wrap data for WebSocket clients
 type WebsocketPayload[T any] struct {
 	// Type of request
 	Type string `json:"type" bson:"type"`

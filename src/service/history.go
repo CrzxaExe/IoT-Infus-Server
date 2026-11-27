@@ -13,7 +13,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
-// MaxHistoryLimit adalah batas maksimum dokumen per permintaan /history.
+// MaxHistoryLimit is the maximum number of documents per /history request.
 const MaxHistoryLimit int64 = 200
 
 var (
@@ -22,8 +22,8 @@ var (
 	ErrUnknownCategory = errors.New("unknown category")
 )
 
-// History mengambil dokumen lama dari MongoDB dengan pagination berbasis _id.
-// before mengambil dokumen yang lebih lama, after mengambil yang lebih baru.
+// History fetches documents from MongoDB using _id-based pagination.
+// before retrieves older documents; after retrieves newer ones.
 func (d *Dispatcher) History(label string, limit int64, before string, after string) (*models.HistoryResponse, error) {
 	if limit <= 0 {
 		limit = 30

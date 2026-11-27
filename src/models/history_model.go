@@ -2,7 +2,7 @@ package models
 
 import "go.mongodb.org/mongo-driver/v2/bson"
 
-// HistoryResponse adalah respons endpoint GET /history.
+// HistoryResponse is the response of the GET /history endpoint.
 type HistoryResponse struct {
 	Label      string   `json:"label"`
 	Category   string   `json:"category"`
@@ -12,7 +12,7 @@ type HistoryResponse struct {
 	HasMore    bool     `json:"hasMore"`
 }
 
-// APIError adalah format error untuk endpoint REST.
+// APIError is the REST error response format.
 type APIError struct {
 	Error string `json:"error"`
 }

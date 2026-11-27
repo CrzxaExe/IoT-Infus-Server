@@ -1,7 +1,7 @@
 package constants
 
-// Kategori label yang dikenal di sisi WebSocket.
-// Kategori yang sama dipakai sebagai segmen pertama topic MQTT.
+// Known WebSocket label categories.
+// The same values are used as the first segment of MQTT topics.
 const (
 	LABEL_DATA     string = "data"
 	LABEL_ACK      string = "ack"
@@ -10,7 +10,7 @@ const (
 	LABEL_NOTIFY   string = "notify"
 )
 
-// LABEL_CATEGORIES adalah daftar kategori yang diizinkan untuk subscribe maupun publish.
+// LABEL_CATEGORIES is the set of categories allowed for subscribe and publish.
 var LABEL_CATEGORIES = map[string]bool{
 	LABEL_DATA:    true,
 	LABEL_ACK:     true,
@@ -20,10 +20,10 @@ var LABEL_CATEGORIES = map[string]bool{
 }
 
 const (
-	// ORIGIN_FIELD menandai payload yang dipublish server sendiri ke broker.
-	// Dipakai agar echo tidak diproses dua kali.
+	// ORIGIN_FIELD marks payloads published by the server itself to the broker.
+	// It prevents echoes from being processed twice.
 	ORIGIN_FIELD string = "__origin"
 
-	// ORIGIN_WEBSOCKET adalah nilai penanda untuk payload yang berasal dari WebSocket.
+	// ORIGIN_WEBSOCKET is the marker value for payloads originating from WebSocket.
 	ORIGIN_WEBSOCKET string = "websocket"
 )
