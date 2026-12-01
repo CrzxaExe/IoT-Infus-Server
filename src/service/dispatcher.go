@@ -194,7 +194,12 @@ func (d *Dispatcher) publishMQTT(label string, payload []byte) error {
 		return fmt.Errorf("publish payload must be a JSON object: %w", err)
 	}
 
-	token := d.mqttClient.Publish(utils.LabelToTopic(label), 1, false, outgoing)
+	topic := utils.LabelToTopic(label)
+	if utils.LabelCategory(label) == constants.LABEL_COMMAND {
+		topic = utils.LabelToTopic(constants.LABEL_COMMAND)
+	}
+
+	token := d.mqttClient.Publish(topic, 1, false, outgoing)
 	token.Wait()
 	if err := token.Error(); err != nil {
 		return fmt.Errorf("failed to publish to MQTT: %w", err)
